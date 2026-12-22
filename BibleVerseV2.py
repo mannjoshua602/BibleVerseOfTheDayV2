@@ -11,7 +11,7 @@ mountain lake, pine forest with a stag, ocean sunset with gulls, desert canyon
 with a hawk, moonlit meadow with geese, then five plain color gradients.
 
 Keys:   Left / Right  previous / next day      Home  back to today
-        B  change background
+        B  change background                   F     change verse font
         C  copy verse                          S     save / unsave verse
         F11  full screen                       Esc   leave full screen
 """
@@ -131,8 +131,31 @@ VERSES = [
     ("Colossians 3:23", "And whatsoever ye do, do it heartily, as to the Lord, and not unto men;"),
 ]
 
-SERIF = "Georgia"
 SANS = "Segoe UI"
+
+# (family, style, size factor). Fonts that aren't installed are skipped.
+FONT_CHOICES = [
+    ("Georgia", "italic", 1.0),
+    ("Palatino Linotype", "italic", 1.0),
+    ("Constantia", "italic", 1.0),
+    ("Cambria", "normal", 1.0),
+    ("Times New Roman", "italic", 1.05),
+    ("Segoe UI Light", "normal", 1.0),
+    ("Segoe Script", "normal", 0.8),
+    ("Ink Free", "normal", 1.05),
+    ("Lucida Handwriting", "normal", 0.8),
+]
+
+
+def installed_fonts(root):
+    """Keep only the fonts this computer has (falls back to Georgia/Times)."""
+    try:
+        from tkinter import font as tkfont
+        have = {f.lower() for f in tkfont.families(root)}
+    except Exception:
+        return FONT_CHOICES
+    found = [f for f in FONT_CHOICES if f[0].lower() in have]
+    return found or [("Times", "italic", 1.0)]
 
 PREFS_FILE = Path.home() / ".verse_of_the_day.json"
 
@@ -388,6 +411,9 @@ class VerseApp:
         if isinstance(prefs, list):                      # older save format
             prefs = {"saved": prefs}
         self.saved = set(prefs.get("saved", []))
+        self.fonts = installed_fonts(root)
+        fi = prefs.get("font")
+        self.font_i = fi if isinstance(fi, int) and 0 <= fi < len(self.fonts) else 0
         scene = prefs.get("scene")
         self.scene = scene if isinstance(scene, int) and 0 <= scene < len(SCENES) \
             else self.today.toordinal() % NUM_SCENES
@@ -401,7 +427,7 @@ class VerseApp:
 
         for key, fn in (("<Left>", lambda e: self.shift(-1)), ("<Right>", lambda e: self.shift(1)),
                         ("<Home>", lambda e: self.go_today()), ("<c>", lambda e: self.copy()),
-                        ("<s>", lambda e: self.toggle_save()), ("<b>", lambda e: self.next_scene()),
+                        ("<s>", lambda e: self.toggle_save()), ("<b>", lambda e: self.next_scene()), ("<f>", lambda e: self.next_font()),
                         ("<F11>", lambda e: self.toggle_fullscreen()),
                         ("<Escape>", lambda e: self.toggle_fullscreen(False))):
             root.bind(key, fn)
@@ -415,7 +441,7 @@ class VerseApp:
             return default
 
     def _write_prefs(self):
-        data = {"saved": sorted(self.saved), "scene": self.scene}
+        data = {"saved": sorted(self.saved), "scene": self.scene, "font": self.font_i}
         try:
             PREFS_FILE.write_text(json.dumps(data), encoding="utf-8")
         except OSError:
@@ -429,6 +455,11 @@ class VerseApp:
     def go_today(self):
         self.day = datetime.date.today()
         self.draw()
+
+    def next_font(self):
+        self.font_i = (self.font_i + 1) % len(self.fonts)
+        self._write_prefs()
+        self.show_toast(self.fonts[self.font_i][0])
 
     def next_scene(self):
         self.scene = (self.scene + 1) % len(SCENES)
@@ -504,9 +535,10 @@ class VerseApp:
 
         n = len(text)
         size = 34 if n < 90 else 29 if n < 170 else 25 if n < 230 else 22
-        size = max(14, int(size * scale))
+        family, style, factor = self.fonts[self.font_i]
+        size = max(14, int(size * scale * factor))
         verse_id = self._text(w / 2, h * 0.38, shadow, text=f"\u201c{text}\u201d", fill="white",
-                              width=w * 0.72, justify="center", font=(SERIF, size, "italic"))
+                              width=w * 0.72, justify="center", font=(family, size, style))
         x0, y0, x1, y1 = c.bbox(verse_id)
         self._text(w / 2, y1 + 34 * scale, shadow, text=f"{ref}   KJV", fill="#f4f1ec",
                    font=(SANS, max(12, int(17 * scale)), "bold"))
@@ -520,6 +552,7 @@ class VerseApp:
             ("\u2665  Saved" if saved else "\u2661  Save", self.toggle_save),
             ("Copy", self.copy),
             ("Background", self.next_scene),
+            ("Font", self.next_font),
         ]
         bw, bh, gap = 112 * scale, 38 * scale, 10 * scale
         total = len(buttons) * bw + (len(buttons) - 1) * gap
